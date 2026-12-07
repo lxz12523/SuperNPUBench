@@ -116,7 +116,7 @@ __attribute__((always_inline)) inline void select_i32(ElementTile<int32_t,32> &d
     uint64_t mask, ElementTile<int32_t,32> &yes, ElementTile<int32_t,32> &no) {
     asm volatile(
         "BSTART.TEPL TSEL, S32\n"
-        "B.DATR CUBE_M32, Zero\n"
+        "B.DATR Zero\n"
         "B.DIM zero, 1, ->lb0\n"
         "B.DIM zero, 32, ->lb1\n"
         "B.DIM zero, 1, ->lb2\n"

@@ -31,28 +31,27 @@ using namespace pto;
 // [kTk, qD] = [N, K] order for QK^T, so QK does not set transpose_b.
 // V is loaded in its natural [kTk, vD] = [K, N] order, so PV does set it.
 
-// Convert two logical scalar columns into one packed-x2 cube element.
+// Pack adjacent logical columns without changing the valid shape (PTO-TCVT-CONTRACT-001).
 template <is_tile_data_v tile_shape_out, is_tile_data_v tile_shape_in>
 inline void fa_tcvt_packed_x2(tile_shape_out &dst, tile_shape_in &src) {
     static_assert(tile_shape_out::Rows == tile_shape_in::Rows,
                   "packed TCVT must preserve rows");
-    static_assert(tile_shape_in::Cols == tile_shape_out::Cols * 2,
-                  "packed-x2 TCVT destination must have half as many columns");
-    const size_t valid_col = dst.GetValidCol();
-    const size_t valid_row = dst.GetValidRow();
+    static_assert(tile_shape_in::Cols == tile_shape_out::Cols,
+                  "packed-x2 TCVT destination must preserve logical columns");
+    const size_t valid_col = src.GetValidCol();
+    const size_t valid_row = src.GetValidRow();
     asm volatile(
         "BSTART.TEPL 27, %c1\n"
         "B.DATR %c2, RNone\n"
         "B.IOT %3, mask=15, last, ->%0<%Z4>\n"
         "B.DIM %5, 0, ->lb0\n"
         "B.DIM %6, 0, ->lb1\n"
-        "B.DIM zero, %c7, ->lb2\n"
         : "=Tr"(dst.data())
         : "i"(type_traits<typename tile_shape_in::DType>::TypeCode),
           "i"(type_traits<typename tile_shape_out::DType>::TypeCode),
           "Tr"(src.data()),
           "i"(tile_type_traits<typename tile_shape_out::TileDType>::TilesizeCode),
-          "r"(valid_col), "r"(valid_row), "i"(tile_shape_out::Cols));
+          "r"(valid_col), "r"(valid_row));
 }
 
 template <typename matrix_dtype, typename vector_dtype, int PackedFactor,
@@ -63,15 +62,12 @@ void flash_attention_2d_unroll_shared_impl(
     matrix_dtype *v_ptr) {
     const uint32_t tid = get_thread_idx();
     constexpr int kPeNum = 4;
-    constexpr int kStoredQD = qD / PackedFactor;
-    constexpr int kStoredSkv = Skv / PackedFactor;
-    constexpr int kStoredTk = kTk / PackedFactor;
     constexpr int kGroupM = kTm <= 128 ? kTm : 128;
     constexpr int kPeTm = kGroupM <= 64 ? 16 : 32;
     // Change 1: physical Rows must be 128 or 64; ValidRow = actual kGroupM.
     constexpr int kTileRows = (kGroupM <= 64) ? 64 : 128;
     // Change 2: QK uses the full head dimension (no K chunking).
-    constexpr int kPVStoredChunk = kStoredTk;
+    constexpr int kPVChunk = kTk;
     static_assert(kTm % kGroupM == 0 && Sq % kGroupM == 0,
                   "Tm and Sq must be divisible by cooperative group_M");
     static_assert(PackedFactor == 1 || PackedFactor == 2,
@@ -81,25 +77,27 @@ void flash_attention_2d_unroll_shared_impl(
     static_assert(kGroupM >= 1 && kGroupM <= 128,
                   "cooperative group_M must be in the range 1..128");
 
+    // Tile/GM dimensions count logical elements; packed byte counts belong only
+    // in driver allocations. TileOP derives storage bytes from the data type.
     // GM tensors are RowMajor in their natural [rows, cols] orientation.
     // K is [Skv, qD] with the head dimension contiguous.
-    using gmQ = global_tensor<matrix_dtype, RowMajor<Sq, kStoredQD>>;
-    using gmK = global_tensor<matrix_dtype, RowMajor<Skv, kStoredQD>>;
-    using gmV = global_tensor<matrix_dtype, RowMajor<kStoredSkv, vD>>;
+    using gmQ = global_tensor<matrix_dtype, RowMajor<Sq, qD>>;
+    using gmK = global_tensor<matrix_dtype, RowMajor<Skv, qD>>;
+    using gmV = global_tensor<matrix_dtype, RowMajor<Skv, vD>>;
     using gmO = global_tensor<vector_dtype, RowMajor<Sq, vD>>;
 
     // Change 1: SharedMatrixLeft uses kTileRows (128/64) for physical Rows,
     // kGroupM for ValidRow.
     using tileQMatrix =
-        SharedMatrixLeft<matrix_dtype, kTileRows, kStoredQD,
-                         kGroupM, kStoredQD>;
-    // K tile is physically [N=kTk, K=qD/PackedFactor]. Shared B without
+        SharedMatrixLeft<matrix_dtype, kTileRows, qD,
+                         kGroupM, qD>;
+    // K tile is physically [N=kTk, K=qD]. Shared B without
     // transpose_b interprets this as the right operand of QK^T.
     using tileKMatrix =
-        SharedMatrixRight<matrix_dtype, kTk, kStoredQD>;
-    // V tile [kPVStoredChunk, vD] — natural [K, N] right-operand shape.
+        SharedMatrixRight<matrix_dtype, kTk, qD>;
+    // V tile [kPVChunk, vD] — natural [K, N] right-operand shape.
     using tileVMatrix =
-        SharedMatrixRight<matrix_dtype, kPVStoredChunk, vD>;
+        SharedMatrixRight<matrix_dtype, kPVChunk, vD>;
     using tileQ = SharedTile<tileQMatrix>;
     using tileK = SharedTile<tileKMatrix>;
     using tileV = SharedTile<tileVMatrix>;
@@ -120,8 +118,8 @@ void flash_attention_2d_unroll_shared_impl(
     // P shard: local CUBE Left tile for non-FP32 type conversion.
     // For FP32 (PackedFactor==1, matrix_dtype==float), tW is already a Left
     // float tile and is used directly as the PV TMATMUL left operand.
-    using tilePShardM16 = CubeTileM16<matrix_dtype, kPeTm, kStoredTk>;
-    using tilePShardM32 = CubeTileM32<matrix_dtype, kPeTm, kStoredTk>;
+    using tilePShardM16 = CubeTileM16<matrix_dtype, kPeTm, kTk>;
+    using tilePShardM32 = CubeTileM32<matrix_dtype, kPeTm, kTk>;
     using tilePShard =
         std::conditional_t<(kPeTm <= 16), tilePShardM16, tilePShardM32>;
 

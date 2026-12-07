@@ -10,23 +10,22 @@ template <is_tile_data_v TileOut, is_tile_data_v TileIn>
 inline void fa_kchains_tcvt_packed_x2(TileOut &dst, TileIn &src) {
     static_assert(TileOut::Rows == TileIn::Rows,
                   "packed TCVT must preserve rows");
-    static_assert(TileIn::Cols == TileOut::Cols * 2,
-                  "packed-x2 destination must have half as many columns");
-    const size_t validCol = dst.GetValidCol();
-    const size_t validRow = dst.GetValidRow();
+    static_assert(TileIn::Cols == TileOut::Cols,
+                  "packed-x2 destination must preserve logical columns");
+    const size_t validCol = src.GetValidCol();
+    const size_t validRow = src.GetValidRow();
     asm volatile(
         "BSTART.TEPL 27, %c1\n"
         "B.DATR %c2, RNone\n"
         "B.IOT %3, mask=15, last, ->%0<%Z4>\n"
         "B.DIM %5, 0, ->lb0\n"
         "B.DIM %6, 0, ->lb1\n"
-        "B.DIM zero, %c7, ->lb2\n"
         : "=Tr"(dst.data())
         : "i"(type_traits<typename TileIn::DType>::TypeCode),
           "i"(type_traits<typename TileOut::DType>::TypeCode),
           "Tr"(src.data()),
           "i"(tile_type_traits<typename TileOut::TileDType>::TilesizeCode),
-          "r"(validCol), "r"(validRow), "i"(TileOut::Cols));
+          "r"(validCol), "r"(validRow));
 }
 
 // QK reduces the full qD. PV uses the full Tk reduction dimension and carries
@@ -45,9 +44,6 @@ void flash_attention_gmma_kchains_impl(
     constexpr int kGroupM = kTm <= 128 ? kTm : 128;
     constexpr int kPeTm = kGroupM <= 64 ? 16 : 32;
     constexpr int kTileRows = kGroupM <= 64 ? 64 : 128;
-    constexpr int kStoredQD = qD / PackedFactor;
-    constexpr int kStoredSkv = Skv / PackedFactor;
-    constexpr int kStoredTk = kTk / PackedFactor;
 
     static_assert(PackedFactor == 1 || PackedFactor == 2,
                   "PackedFactor must be one or two");
@@ -62,20 +58,20 @@ void flash_attention_gmma_kchains_impl(
     static_assert(Skv % kTk == 0,
                   "partial KV blocks require masking before softmax");
 
-    using GmQ = global_tensor<MatrixDType, RowMajor<Sq, kStoredQD>>;
-    using GmK = global_tensor<MatrixDType, RowMajor<Skv, kStoredQD>>;
-    using GmV = global_tensor<MatrixDType, RowMajor<kStoredSkv, vD>>;
+    using GmQ = global_tensor<MatrixDType, RowMajor<Sq, qD>>;
+    using GmK = global_tensor<MatrixDType, RowMajor<Skv, qD>>;
+    using GmV = global_tensor<MatrixDType, RowMajor<Skv, vD>>;
     using GmO = global_tensor<VectorDType, RowMajor<Sq, vD>>;
 
     // Q is [M,qD], K is [Tk,qD]; QK does not split the head dimension.
     // Shared B with TransB=0 declares this physical [N,K] storage.
     using TileQMatrix =
-        SharedMatrixLeft<MatrixDType, kTileRows, kStoredQD,
-                         kGroupM, kStoredQD>;
+        SharedMatrixLeft<MatrixDType, kTileRows, qD,
+                         kGroupM, qD>;
     using TileKMatrix =
-        SharedMatrixRight<MatrixDType, kTk, kStoredQD>;
+        SharedMatrixRight<MatrixDType, kTk, qD>;
     using TileVMatrix =
-        SharedMatrixRight<MatrixDType, kStoredTk, vD>;
+        SharedMatrixRight<MatrixDType, kTk, vD>;
     using TileQ = SharedTile<TileQMatrix>;
     using TileK = SharedTile<TileKMatrix>;
     using TileV = SharedTile<TileVMatrix>;
@@ -94,9 +90,9 @@ void flash_attention_gmma_kchains_impl(
     using TileO = std::conditional_t<(kPeTm <= 16), TileOM16, TileOM32>;
 
     using TilePShardM16 =
-        CubeTileM16<MatrixDType, kPeTm, kStoredTk>;
+        CubeTileM16<MatrixDType, kPeTm, kTk>;
     using TilePShardM32 =
-        CubeTileM32<MatrixDType, kPeTm, kStoredTk>;
+        CubeTileM32<MatrixDType, kPeTm, kTk>;
     using TilePShard =
         std::conditional_t<(kPeTm <= 16), TilePShardM16, TilePShardM32>;
     using TileOCastM16 =

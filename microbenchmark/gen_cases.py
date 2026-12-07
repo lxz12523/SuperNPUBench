@@ -399,6 +399,8 @@ int main() {{
     fill_const(d, {arr}, ({ct})3); zero(c, {arr});
     BENCHSTART;
 '''
+    if c.kind in ("tile_gather", "tile_scatter"):
+        head = head.replace("    BENCHSTART;", f"    for (int i=0;i<M*N;++i) a[i]=({ct})(i + 1);\n    BENCHSTART;")
     ref_code, ref_count = vector_reference(c, dt)
     tail = ("    BENCHEND;\n#ifdef RES_CHECK\n"
             f"    {ct} ref[{arr}]; zero(ref, {arr}); {ref_code}\n"

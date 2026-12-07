@@ -145,11 +145,11 @@ void check_cumsum_flag(uint32_t* windowState, float* predBuf)
     using tile_i = Tile<Location::Vec, int32_t, 1, TileW, BLayout::RowMajor>;
     using it_pred = global_iterator<gm_pred, tile_f>;
 
-    auto gs = reinterpret_cast<gm_st*>(windowState + 4);
+    gm_st gs(reinterpret_cast<float*>(windowState + 4));
     it_pred pred_iter(predBuf);
 
     tile_f readFlag;
-    TLOAD(readFlag, *gs);
+    TLOAD(readFlag, gs);
 
     tile_f pred;
     TCMPS<CmpMode::EQ>(pred, readFlag, 1.0f);
@@ -305,8 +305,8 @@ void moe_dispatch_v2(
         TSUB(sync_cf, cumsumFlag, cumsumFlag);
 
         using gm_st = global_tensor<float, RowMajor<1, TileW>>;
-        auto gs = reinterpret_cast<gm_st*>(windowState + 4);
-        TSTORE(*gs, cumsumFlag);
+        gm_st gs(reinterpret_cast<float*>(windowState + 4));
+        TSTORE(gs, cumsumFlag);
     }
 
     // #7 CUMSUM flag check (tile pass-through; TCMP unavailable on 0828)

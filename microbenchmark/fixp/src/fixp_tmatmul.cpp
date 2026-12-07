@@ -87,7 +87,11 @@ __attribute__((noinline)) void check_zero_result(const T *p, int n) {
   }
 #endif
   const auto *bytes = reinterpret_cast<const uint8_t *>(p);
-  for (size_t i = 0; i < static_cast<size_t>(n) * sizeof(T); ++i)
+  // S4 output is packed per row: TN logical columns occupy ceil(TN/2) bytes.
+  const size_t payload_bytes = std::is_same_v<T, __int4x2>
+      ? static_cast<size_t>(n / TN) * ((TN + 1) / 2)
+      : static_cast<size_t>(n) * sizeof(T);
+  for (size_t i = 0; i < payload_bytes; ++i)
     if (bytes[i] != 0) {
       g_numeric_failure = 1;
       return;

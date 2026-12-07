@@ -6,6 +6,7 @@ int main() {
     float a[256], b[256], d[256], c[256];
     fill_const(a, 256, (float)2); fill_const(b, 256, (float)1);
     fill_const(d, 256, (float)3); zero(c, 256);
+    for (int i=0;i<M*N;++i) a[i]=(float)(i + 1);
     BENCHSTART;
     bench_tile_gather<float,M,N>(c,a,[](auto& dst,auto& s,auto& idx){ TGATHER(dst,s,idx); });
     BENCHEND;

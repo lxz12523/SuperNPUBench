@@ -216,12 +216,12 @@ void bench_scalar_bcast(D *c, D s, auto op) {
     TSTORE(gC0, tC);
 }
 
-// Tile-local gather/scatter use uint16 element indices.
+// Tile-local gather/scatter use uint16 row indices within each column.
 template <typename D, int M, int N>
 void bench_tile_gather(D *c, D *a, auto op) {
     using gmIdx = global_tensor<uint16_t, RowMajor<M, N>>;
     using tileIdx = Tile<Location::Vec, uint16_t, M, N, BLayout::RowMajor>;
-    uint16_t idx[M * N]; for (int i = 0; i < M * N; ++i) idx[i] = i;
+    uint16_t idx[M * N]; for (int i = 0; i < M * N; ++i) idx[i] = i / N;
     iter_t<D, M, N> gA(a), gC(c); global_iterator<gmIdx, tileIdx> gIdx(idx);
     auto gA0 = gA(0, 0);
     auto gI0 = gIdx(0, 0);
@@ -236,7 +236,7 @@ template <typename D, int M, int N>
 void bench_tile_scatter(D *c, D *a, auto op) {
     using gmIdx = global_tensor<uint16_t, RowMajor<M, N>>;
     using tileIdx = Tile<Location::Vec, uint16_t, M, N, BLayout::RowMajor>;
-    uint16_t idx[M * N]; for (int i = 0; i < M * N; ++i) idx[i] = i;
+    uint16_t idx[M * N]; for (int i = 0; i < M * N; ++i) idx[i] = i / N;
     iter_t<D, M, N> gA(a), gC(c); global_iterator<gmIdx, tileIdx> gIdx(idx);
     auto gA0 = gA(0, 0);
     auto gI0 = gIdx(0, 0);

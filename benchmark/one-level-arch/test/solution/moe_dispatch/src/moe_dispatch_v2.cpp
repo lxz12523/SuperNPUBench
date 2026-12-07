@@ -28,7 +28,7 @@ static dtype windowData[kSlotCount * kWindowStride] __attribute__((aligned(4096)
 static float windowFlag[kSlotCount * kTileW] __attribute__((aligned(4096))) = {};
 static float predBuf[kSlotCount * kTileW] __attribute__((aligned(4096))) = {};
 static int32_t windowTriple[kSlotCount * 3] __attribute__((aligned(4096))) = {};
-static uint32_t windowState[16] __attribute__((aligned(4096))) = {};
+static uint32_t windowState[4 + kTileW + 8] __attribute__((aligned(4096))) = {};
 static dtype outBuf[kSlotCount * kH] __attribute__((aligned(4096))) = {};
 
 int main() {

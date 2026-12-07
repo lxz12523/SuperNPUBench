@@ -731,11 +731,12 @@ MM_INLINE constexpr MoeWsLayout moe_ws_layout(uint32_t bs, uint32_t h, uint32_t 
     MoeWsLayout L;
     L.dstPos = 0U;
     L.mask = L.dstPos + slots * 4U;
-    L.cnt = L.mask + epr * bs;
+    // Byte-sized mask/scale segments must not misalign the following int32 arrays.
+    L.cnt = (L.mask + epr * bs + 3U) & ~3U;
     L.starts = L.cnt + epr * 4U;
     L.xDisp = L.starts + epr * 4U;                  // +1 pad 零行 (wave 组)
     L.scaleDisp = L.xDisp + (slots + 1U) * h * 2U;
-    L.metaInfo = L.scaleDisp + slots;               // +1 pad 元数据行
+    L.metaInfo = (L.scaleDisp + slots + 3U) & ~3U;               // +1 pad 元数据行
     L.combine = L.metaInfo + (slots + 1U) * kMetaInfoWords * 4U;
     L.stats = L.combine + (slots + topK) * h * 4U;  // +topK dummy 尾行
     L.scratch = L.stats + kBlockAivNum * epr * 4U;

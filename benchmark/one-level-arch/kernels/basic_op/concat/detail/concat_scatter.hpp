@@ -41,7 +41,7 @@ void concat_scatter(
     using InputGlobal = pto::global_tensor<DType, pto::RowMajor<1, gIM>>;
     using OutputGlobal = pto::global_tensor<DType, pto::RowMajor<1, gOM>>;
     using DataTile = pto::Tile<pto::Location::Vec, DType, 1, tM, pto::BLayout::RowMajor>;
-    using OffsetTile = pto::Tile<pto::Location::Vec, uint16_t, 1, tM, pto::BLayout::RowMajor>;
+    using OffsetTile = pto::Tile<pto::Location::Vec, uint32_t, 1, tM, pto::BLayout::RowMajor>;
     using InputIterator = global_iterator<InputGlobal, DataTile>;
 
     InputGlobal input_global(in_ptr);
@@ -61,14 +61,14 @@ void concat_scatter(
         OffsetTile coordinate;
         OffsetTile contribution;
 
-        TCI(linear_index, static_cast<uint16_t>(input_base));
-        TEXPANDS(offset_tile, static_cast<uint16_t>(0));
+        TCI(linear_index, static_cast<uint32_t>(input_base));
+        TEXPANDS(offset_tile, static_cast<uint32_t>(0));
 
         // 计算输出 stride（标量核心，运行时计算）
-        uint16_t output_stride[DATA_DIM];
+        uint32_t output_stride[DATA_DIM];
         output_stride[DATA_DIM - 1] = 1;
         for (int i = static_cast<int>(DATA_DIM) - 2; i >= 0; --i) {
-            output_stride[i] = output_stride[i + 1] * static_cast<uint16_t>(out_shape[i + 1]);
+            output_stride[i] = output_stride[i + 1] * static_cast<uint32_t>(out_shape[i + 1]);
         }
 
         // 对每个维度提取输入坐标并计算输出 byte offset
@@ -81,16 +81,16 @@ void concat_scatter(
             if (input_stride_for_dim == 1) {
                 TCVT(quotient, linear_index);
             } else {
-                TDIVS(quotient, linear_index, static_cast<uint16_t>(input_stride_for_dim));
+                TDIVS(quotient, linear_index, static_cast<uint32_t>(input_stride_for_dim));
             }
 
-            uint16_t in_dim_size = static_cast<uint16_t>(in_shape[d]);
+            uint32_t in_dim_size = static_cast<uint32_t>(in_shape[d]);
             TDIVS(cycle, quotient, in_dim_size);
             TMULS(cycle_base, cycle, in_dim_size);
             TSUB(coordinate, quotient, cycle_base);
 
             TMULS(contribution, coordinate,
-                  static_cast<uint16_t>(output_stride[d] * sizeof(DType)));
+                  static_cast<uint32_t>(output_stride[d] * sizeof(DType)));
             TADD(offset_tile, offset_tile, contribution);
         }
 
@@ -103,7 +103,7 @@ void concat_scatter(
     if constexpr (kTailElements != 0) {
         using TailDataTile = pto::Tile<pto::Location::Vec, DType, 1, tM,
                                        pto::BLayout::RowMajor, 1, kTailElements>;
-        using TailOffsetTile = pto::Tile<pto::Location::Vec, uint16_t, 1, tM,
+        using TailOffsetTile = pto::Tile<pto::Location::Vec, uint32_t, 1, tM,
                                          pto::BLayout::RowMajor, 1, kTailElements>;
 
         auto input_tile_global = input_iter(0, kFullTiles);
@@ -117,13 +117,13 @@ void concat_scatter(
         TailOffsetTile coordinate;
         TailOffsetTile contribution;
 
-        TCI(linear_index, static_cast<uint16_t>(input_base));
-        TEXPANDS(offset_tile, static_cast<uint16_t>(0));
+        TCI(linear_index, static_cast<uint32_t>(input_base));
+        TEXPANDS(offset_tile, static_cast<uint32_t>(0));
 
-        uint16_t output_stride[DATA_DIM];
+        uint32_t output_stride[DATA_DIM];
         output_stride[DATA_DIM - 1] = 1;
         for (int i = static_cast<int>(DATA_DIM) - 2; i >= 0; --i) {
-            output_stride[i] = output_stride[i + 1] * static_cast<uint16_t>(out_shape[i + 1]);
+            output_stride[i] = output_stride[i + 1] * static_cast<uint32_t>(out_shape[i + 1]);
         }
 
         for (int d = static_cast<int>(DATA_DIM) - 1; d >= 0; --d) {
@@ -135,16 +135,16 @@ void concat_scatter(
             if (input_stride_for_dim == 1) {
                 TCVT(quotient, linear_index);
             } else {
-                TDIVS(quotient, linear_index, static_cast<uint16_t>(input_stride_for_dim));
+                TDIVS(quotient, linear_index, static_cast<uint32_t>(input_stride_for_dim));
             }
 
-            uint16_t in_dim_size = static_cast<uint16_t>(in_shape[d]);
+            uint32_t in_dim_size = static_cast<uint32_t>(in_shape[d]);
             TDIVS(cycle, quotient, in_dim_size);
             TMULS(cycle_base, cycle, in_dim_size);
             TSUB(coordinate, quotient, cycle_base);
 
             TMULS(contribution, coordinate,
-                  static_cast<uint16_t>(output_stride[d] * sizeof(DType)));
+                  static_cast<uint32_t>(output_stride[d] * sizeof(DType)));
             TADD(offset_tile, offset_tile, contribution);
         }
 
