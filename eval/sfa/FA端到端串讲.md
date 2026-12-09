@@ -1,5 +1,29 @@
 # Flash Attention 接入与实现串讲
 
+## 实现问题与待确认事项（2026-12-09）
+
+以下为用户提供的实现观察与讨论清单，保留原始勾选状态；勾选不等同于端到端运行或数值验证通过。本节未新增源码、架构规范或实测证据，限制归属与性能判断仍需后续核实。
+
+本节用语：PE 指处理单元，tileB 指矩阵乘的 B 操作数 tile，M32/N8 指讨论中的 tile 布局标记；UB/smem/SRAM 指讨论中的片上缓冲或共享存储，cellreg 指计算使用的寄存器存储，shared 指共享 tile 存储，subview 指原 tile 的局部视图。DV/NV 沿用用户对平台的简称，具体范围待确认。下列 tload、tmov、tcvt、trowexpandmuls、tci、mgather 为讨论中使用的加载、搬移、类型转换、行扩展乘法、索引生成与索引读取操作名称，其精确支持范围以待核对的 API/ISA 为准；FP4/FP4x2 分别指 4 位浮点元素及两个元素的打包形式，BF16 指 16 位 Brain Float 格式。
+
+1. [x] 反量化结果到 tileB 存在语义缺口。
+   - 反量化后，PE local 做 matmul 不支持 M32 → N8。
+   - 直接加载 N8 tile，不支持 tcvt 等 TileOp；不确定是架构约束还是编译器遗漏。
+   - 目前走通的方法是：单个 PE 用 M32 做反量化，再 tmov 到 shared；能过编译，还没运行。
+2. [x] Window 是一个环形 buffer，tload 可能无法连续读取，例如 `127, 128, 0, 1`，最后可能还是需要 gather。
+   - 此处索引序列保留讨论原例，实际回绕点取决于 buffer 容量及寻址规则，待核对。
+3. [ ] 反量化的数据加载：DV 和 NV 都是一次加载到 UB/smem 上，再拆分加载到寄存器中做反量化乘法。
+   - [ ] 思路一：先 load 到 SRAM，再分两次 load 到 cellreg，是否近似等价？加载到 SRAM 是连续的，应该没有带宽利用不足的问题；SRAM → cellreg 的 scale 加载依然可能存在带宽利用不足，`1 B × 512`、`0.5 B × 512` 的 data 和 scale 都打不满 SRAM → cellreg 带宽。以上为待验证的带宽判断。
+   - [ ] 思路二：统一按照 data 的数据类型一起 load 到 cellreg，再拆分 `subview + tcvt + trowexpandmuls`。
+4. [ ] 按行、列加权规约是否可以用 CUBE（矩阵计算单元）来做？Vector（向量计算部分）目前似乎没有相应 API，只能用 for 循环逐行累加；需确认 API 支持情况。
+5. [ ] reshape 怎么做？用 subview 取，还是由编译器转换成 subview？
+6. [ ] matmul 数据是按照 float 类型驻留在 cellreg，还是以 BF16 写出、再读回来反量化更好？
+7. [ ] idx（索引）去重怎么做？使用标量处理？
+8. [ ] tci 目前只支持 RowMajor（行主序布局）。
+9. [ ] mgather 取 FP4 时，需要确认 idx tile 比 data tile 更大是否合理，以及应该按 FP4 元素还是 FP4x2 打包单位取数据。
+
+---
+
 本文以 `wse-kernel-lib` PR #16 的提交 `00a2738c79ae81e86aed4782f4f254f74319b4da` 为代码基准，结合 `pto-wse-sim` 当前本地 Runtime 源码解释执行机制。源码链接固定到该提交；本文是代码梳理，不代表重新完成数值验收。
 
 阅读顺序：第一章确定层类型；第二章看 core 切分；第三章看 FA 内部流程；第四章沿各类层的 API 串联上下游。
