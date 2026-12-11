@@ -126,7 +126,7 @@
 //       template_asm.h 里的旧 MGATHER 按字节偏移取数。
 // ----------------------------------------------------------------------------
 template<typename dtype, typename tile_shapeOffset, size_t MAX_DIM, size_t IN_DIM, size_t OUT_DIM>
-void gen_offset_pto(
+inline __attribute__((always_inline)) void gen_offset_pto(
     tile_shapeOffset &out,
     const size_t *in_shape,
     const size_t *out_shape,

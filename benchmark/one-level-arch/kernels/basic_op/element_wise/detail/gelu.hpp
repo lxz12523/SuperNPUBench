@@ -148,7 +148,7 @@ namespace gelu_coeffs {
 //   out = (half)y
 // ----------------------------------------------------------------------------
 template<typename tile_shapeData, typename tile_shapeFP32>
-void gelu_impl(
+inline __attribute__((always_inline)) void gelu_impl(
     tile_shapeData  &inTile,
     tile_shapeData  &outTile,
     tile_shapeFP32  &tmpCvt          // TCVT 需要的临时 tile
